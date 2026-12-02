@@ -2,7 +2,9 @@
 
 Le manuel **豊かな日本語 (Yutaka Nihongo)** au tableau interactif : application web pour les écrans de classe (format 16:9, stylet et tactile), destinée aux professeurs de l'école.
 
-**Contenu actuel :** leçons 7 (習慣, livre I), 8 (存在) et 9 (過去, livre II).
+**Contenu actuel :** les 19 leçons des deux manuels débutant : leçons 0 à 7 (livre I) et 8 à 18 (livre II), avec les pages du manuel, les kanji des parties 読み・書き編 et des exercices nouveaux.
+
+Les réponses lues sur des dessins sont marquées « à valider avec la classe » ; les réponses libres sont marquées comme telles.
 
 Pour chaque leçon, l'application suit l'ordre du manuel : 構造の鍵 → 会話 → 語彙 → 練習 → 文法 → 読む・話す → 書く → 漢字, et ajoute des jeux (遊び).
 
@@ -28,8 +30,8 @@ Pour chaque leçon, l'application suit l'ordre du manuel : 構造の鍵 → 会�
 | Chemin | Rôle |
 |---|---|
 | `index.html` | application assemblée, servie telle quelle (ne pas modifier à la main) |
-| `src/data.js` | dictionnaire, liste des leçons, leçon 7 |
-| `src/l8.js`, `src/l9.js` | leçons 8 et 9 |
+| `src/data.js` | dictionnaire, liste des leçons, leçon 7, fonction `dictAdd` |
+| `src/l0.js` … `src/l18.js` | une leçon par fichier (assemblées dans l'ordre numérique par `tools/build.py`) |
 | `src/app.js` | moteur d'affichage |
 | `src/style.css` | charte (couleurs et organisation du manuel) |
 | `src/img/` | illustrations extraites du manuel (intégrées à `index.html`) |

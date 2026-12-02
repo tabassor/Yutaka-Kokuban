@@ -4,7 +4,8 @@ import json, pathlib, base64
 R = pathlib.Path(__file__).resolve().parent.parent
 S = R / 'src'
 css = (S / 'style.css').read_text(encoding='utf-8')
-js = '\n'.join((S / f).read_text(encoding='utf-8') for f in ['data.js', 'l8.js', 'l9.js'])
+lessons = sorted(S.glob('l*.js'), key=lambda f: int(f.stem[1:]))
+js = '\n'.join([(S / 'data.js').read_text(encoding='utf-8')] + [f.read_text(encoding='utf-8') for f in lessons])
 app = (S / 'app.js').read_text(encoding='utf-8')
 kvg = json.loads((S / 'kvg.json').read_text(encoding='utf-8'))
 imgs = {p.stem: 'data:image/jpeg;base64,' + base64.b64encode(p.read_bytes()).decode() for p in sorted((S / 'img').glob('*.jpg'))}

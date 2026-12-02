@@ -11,25 +11,25 @@
    ===================================================================== */
 
 window.LESSONS = [
-  { n: 0, jp: 'あいさつ', fr: 'Salutations', book: 1 },
-  { n: 1, jp: 'じこしょうかい', fr: 'Présentation', book: 1 },
-  { n: 2, jp: 'さがしもの', fr: "L'objet perdu", book: 1 },
-  { n: 3, jp: '注文', fr: 'Commander', book: 1 },
-  { n: 4, jp: 'コンビニ', fr: 'Konbini', book: 1 },
-  { n: 5, jp: '住まい', fr: 'Habitat', book: 1 },
-  { n: 6, jp: '人や物の存在', fr: 'Existence', book: 1 },
+  { n: 0, jp: 'あいさつ', fr: 'Salutations', book: 1, ready: true },
+  { n: 1, jp: 'じこしょうかい', fr: 'Présentation', book: 1, ready: true },
+  { n: 2, jp: 'さがしもの', fr: "L'objet perdu", book: 1, ready: true },
+  { n: 3, jp: '注文', fr: 'Commander', book: 1, ready: true },
+  { n: 4, jp: 'コンビニ', fr: 'Konbini', book: 1, ready: true },
+  { n: 5, jp: '住まい', fr: 'Habitat', book: 1, ready: true },
+  { n: 6, jp: '人や物の存在', fr: 'Existence', book: 1, ready: true },
   { n: 7, jp: '習慣', fr: 'Habitude', book: 1, ready: true },
   { n: 8, jp: '存在', fr: 'Présence', book: 2, ready: true },
   { n: 9, jp: '過去', fr: 'Passé', book: 2, ready: true },
-  { n: 10, jp: '勧誘', fr: 'Invitation', book: 2 },
-  { n: 11, jp: '特徴', fr: 'Caractéristique', book: 2 },
-  { n: 12, jp: '形容詞の過去形', fr: 'Adjectifs au passé', book: 2 },
-  { n: 13, jp: '比較', fr: 'Comparaison', book: 2 },
-  { n: 14, jp: '依頼・申し出', fr: 'Demande / offre', book: 2 },
-  { n: 15, jp: '許可・禁止', fr: 'Autorisation / interdiction', book: 2 },
-  { n: 16, jp: '継起', fr: 'Forme suspensive', book: 2 },
-  { n: 17, jp: '義務・必要', fr: 'Obligation / nécessité', book: 2 },
-  { n: 18, jp: '推量・意見', fr: 'Supposition / avis', book: 2 }
+  { n: 10, jp: '勧誘', fr: 'Invitation', book: 2, ready: true },
+  { n: 11, jp: '特徴', fr: 'Caractéristique', book: 2, ready: true },
+  { n: 12, jp: '形容詞の過去形', fr: 'Adjectifs au passé', book: 2, ready: true },
+  { n: 13, jp: '比較', fr: 'Comparaison', book: 2, ready: true },
+  { n: 14, jp: '依頼・申し出', fr: 'Demande / offre', book: 2, ready: true },
+  { n: 15, jp: '許可・禁止', fr: 'Autorisation / interdiction', book: 2, ready: true },
+  { n: 16, jp: '継起', fr: 'Forme suspensive', book: 2, ready: true },
+  { n: 17, jp: '義務・必要', fr: 'Obligation / nécessité', book: 2, ready: true },
+  { n: 18, jp: '推量・意見', fr: 'Supposition / avis', book: 2, ready: true }
 ];
 
 /* ---------------------------------------------------------------------
@@ -189,6 +189,34 @@ window.DICT = [
 /* ---------------------------------------------------------------------
    Contenu de la leçon 7
    --------------------------------------------------------------------- */
+/* ---------------------------------------------------------------------
+   dictAdd(liste, leçon) : ajoute des mots au dictionnaire sans doublon.
+   Si le mot existe déjà (même forme, autre graphie, ou même lecture en kana),
+   la forme nouvelle devient une graphie reconnue (alt) de l'entrée existante.
+   Renvoie la liste des formes de base des entrées, pour le vocabulaire de la leçon.
+   --------------------------------------------------------------------- */
+window.dictAdd = function (list, lesson) {
+  const strip = s => s.replace(/\{([^|}]+)\|[^}]+\}/g, '$1').replace(/\[[^\]]*\]/g, '');
+  const kanaR = s => (s || '').replace(/[（(].*$/, '').split('／')[0].trim();
+  const isKana = s => /^[ぁ-ゖァ-ヺー〜～・]+$/.test(s);
+  return list.map(e => {
+    const base = strip(e.k);
+    let hit = window.DICT.find(d => { const b = strip(d.k); return b === base || (d.alt || []).includes(base) || (e.alt || []).includes(b); });
+    if (!hit && isKana(base) && !e.nomerge) hit = window.DICT.find(d => d.c === e.c && kanaR(d.r) === base);
+    if (hit) {
+      const b = strip(hit.k);
+      if (b !== base) hit.alt = [...new Set([...(hit.alt || []), base])];
+      (e.alt || []).forEach(a => { if (a !== b) hit.alt = [...new Set([...(hit.alt || []), a])]; });
+      ['g', 'grp', 'at', 'note'].forEach(f => { if (e[f] != null && hit[f] == null) hit[f] = e[f]; });
+      if (hit.l == null && lesson != null) hit.l = lesson;
+      return b;
+    }
+    const n = Object.assign({}, e); if (n.l == null && lesson != null && !e.extra) n.l = lesson;
+    window.DICT.push(n);
+    return base;
+  });
+};
+
 window.COURSE = window.COURSE || {};
 window.COURSE[7] = {
   n: 7, color: '#767cbb', bg: '#e4e4f2', bookNo: 1, book: 'Manuel débutant I', photo: 'l7-photo', photoCap: '芸者、舞子［げいしゃ、まいこ］ · Geisha et maiko', pageRange: [115, 134], kanjiPages: [176, 179],

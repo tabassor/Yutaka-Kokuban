@@ -49,6 +49,13 @@
     DIDX.set(e.base, e);
     (e.alt || []).forEach(a => DIDX.set(a, e));
   }
+  /* lecture en kana : un mot écrit en kana trouve aussi son entrée en kanji (première entrée gagnante) */
+  for (const e of window.DICT) {
+    const kr = (e.r || '').replace(/[（(].*$/, '').split('／')[0].replace(/^～/, '').trim();
+    if (/^[ぁ-ゖァ-ヺー]+$/.test(kr) && !DIDX.has(kr)) DIDX.set(kr, e);
+  }
+  /* mots de la leçon : liste explicite (L.vocab) sinon champ l du dictionnaire */
+  const lessonWords = () => { const set = L.vocab ? new Set(L.vocab) : null, seen = new Set(); return window.DICT.filter(e => (set ? set.has(e.base) : e.l === L.n) && !seen.has(e.base) && seen.add(e.base)); };
   const PUNCT = /^[。、！？「」（）()・／：…]+$/;
 
   function tokens(markup) {
@@ -84,16 +91,48 @@
   let VERBS = [];
   const setVerbs = () => { VERBS = L.verbs.map(b => DIDX.get(b)).filter(Boolean); };
   const ROW = { I: { う: 'い', く: 'き', ぐ: 'ぎ', す: 'し', つ: 'ち', ぬ: 'に', ぶ: 'び', む: 'み', る: 'り' },
-    A: { う: 'わ', く: 'か', す: 'さ', む: 'ま', る: 'ら' }, E: { う: 'え', く: 'け', す: 'せ', む: 'め', る: 'れ' } };
+    A: { う: 'わ', く: 'か', ぐ: 'が', す: 'さ', つ: 'た', ぬ: 'な', ぶ: 'ば', む: 'ま', る: 'ら' }, E: { う: 'え', く: 'け', ぐ: 'げ', す: 'せ', つ: 'て', ぬ: 'ね', ぶ: 'べ', む: 'め', る: 'れ' } };
+  const isSuru = v => v.grp === 3 && v.base !== '来る' && /する$/.test(v.base);
+  const suruStem = v => v.k.slice(0, -2);
+  /* forme て et forme ない */
+  const TE1 = { う: 'って', つ: 'って', る: 'って', む: 'んで', ぶ: 'んで', ぬ: 'んで', く: 'いて', ぐ: 'いで', す: 'して' };
+  function teForm(v) {
+    const last = v.k.slice(-1), stem = v.k.slice(0, -1);
+    if (v.grp === 1) return (v.base === '行く' || v.base.endsWith('て行く')) ? stem + 'って' : stem + TE1[last];
+    if (v.grp === 2) return stem + 'て';
+    return isSuru(v) ? suruStem(v) + 'して' : '来[き]て';
+  }
+  function naiForm(v) {
+    const last = v.k.slice(-1), stem = v.k.slice(0, -1);
+    if (v.base === 'ある') return 'ない';
+    if (v.grp === 1) return stem + ROW.A[last] + 'ない';
+    if (v.grp === 2) return stem + 'ない';
+    return isSuru(v) ? suruStem(v) + 'しない' : '来[こ]ない';
+  }
+  function teWrong(v) {
+    const last = v.k.slice(-1), stem = v.k.slice(0, -1), ms = masuStem(v);
+    if (v.grp === 1) return [...new Set(['って', 'んで', 'いて', 'して'].map(e => stem + e).concat([ms + 'て']))];
+    if (v.grp === 2) return [stem + 'って', stem + 'んで', v.k + 'て'];
+    return isSuru(v) ? [suruStem(v) + 'すて', suruStem(v) + 'しって', suruStem(v) + 'すって'] : ['来[く]て', '来[こ]て', '来[く]って'];
+  }
+  function naiWrong(v) {
+    const last = v.k.slice(-1), stem = v.k.slice(0, -1), ms = masuStem(v);
+    if (v.base === 'ある') return ['あらない', 'ありない', 'あない'];
+    if (v.grp === 1) return [ms + 'ない', stem + 'あない', stem + ROW.E[last] + 'ない', v.k + 'ない'].filter(x => x !== naiForm(v));
+    if (v.grp === 2) return [stem + 'らない', stem + 'りない', v.k + 'ない'];
+    return isSuru(v) ? [suruStem(v) + 'すない', suruStem(v) + 'せない', suruStem(v) + 'さない'] : ['来[き]ない', '来[く]ない', '来[く]らない'];
+  }
   function masuStem(v) {
     const last = v.k.slice(-1), stem = v.k.slice(0, -1);
     if (v.grp === 1) return stem + ROW.I[last];
     if (v.grp === 2) return stem;
-    return v.base === 'する' ? 'し' : '来[き]';
+    return isSuru(v) ? suruStem(v) + 'し' : '来[き]';
   }
-  const ENDING = { masu: 'ます', neg: 'ません', past: 'ました', pastneg: 'ませんでした' };
+  const ENDING = { masu: 'ます', neg: 'ません', past: 'ました', pastneg: 'ませんでした', tai: 'たいです', takunai: 'たくないです', masenka: 'ませんか', masho: 'ましょう' };
   function conj(v, form) {
     if (form === 'dict') return v.k;
+    if (form === 'te') return teForm(v);
+    if (form === 'nai') return naiForm(v);
     return masuStem(v) + ENDING[form];
   }
   function wrongStems(v) {
@@ -114,18 +153,20 @@
     out.delete(v.k);
     return [...out];
   }
-  const FORM_LABEL = { dict: 'forme du dictionnaire', masu: 'forme ～ます', neg: 'forme ～ません', past: 'forme ～ました', pastneg: 'forme ～ませんでした' };
+  const FORM_LABEL = { dict: 'forme du dictionnaire', masu: 'forme ～ます', neg: 'forme ～ません', past: 'forme ～ました', pastneg: 'forme ～ませんでした', te: 'forme ～て', nai: 'forme ～ない', tai: '～たいです (vouloir)', takunai: '～たくないです (ne pas vouloir)', masenka: '～ませんか (inviter)', masho: '～ましょう (proposer)' };
   function conjQuestion() {
     const v = pick(VERBS);
     const forms = L.conjForms;
-    const from = pick(forms.includes('past') ? ['dict', 'masu', 'masu'] : ['dict', 'dict', 'masu']);
+    const from = pick(forms.includes('te') || forms.includes('nai') ? ['dict', 'masu'].filter(f => forms.includes(f) || f === 'masu') : forms.includes('past') ? ['dict', 'masu', 'masu'] : ['dict', 'dict', 'masu']);
     const to = pick(forms.filter(f => f !== from && !(from === 'masu' && f === 'dict' && Math.random() < .4)));
     const correct = conj(v, to);
     let wrong;
     if (to === 'dict') wrong = wrongDicts(v);
+    else if (to === 'te') wrong = teWrong(v);
+    else if (to === 'nai') wrong = naiWrong(v);
     else {
       wrong = wrongStems(v).map(s => s + ENDING[to]);
-      const other = { masu: 'past', past: 'masu', neg: 'pastneg', pastneg: 'neg' }[to];
+      const other = { masu: 'past', past: 'masu', neg: 'pastneg', pastneg: 'neg', tai: 'takunai', takunai: 'tai' }[to];
       if (forms.includes(other) && Math.random() < .5) wrong.push(masuStem(v) + ENDING[other]);
       if (to === 'pastneg') wrong.push(masuStem(v) + 'ましたでした', masuStem(v) + 'ませんだった');
     }
@@ -136,7 +177,7 @@
       sub: v.fr + ' · groupe ' + 'I'.repeat(v.grp),
       options: opts.map(o => jp(o, { click: false })),
       answer: opts.indexOf(correct),
-      g: 'f2'
+      g: L.conjFiche || 'f2'
     };
   }
   function sprintQuestion() {
@@ -182,13 +223,13 @@
   function setLesson(n) {
     state.lesson = n; store.set('lesson', n);
     L = COURSE[n]; setVerbs();
-    state.ex = L.exercises[0].id; state.fiche = L.fiches[0].id; state.kanji = L.kanji[0].k;
-    state.text = L.texts[0].id; state.mask = ''; state.vocabFilter = 'all';
+    state.ex = (L.exercises[0] || {}).id; state.fiche = (L.fiches[0] || {}).id; state.kanji = (L.kanji[0] || {}).k;
+    state.text = (L.texts[0] || {}).id; state.mask = ''; state.vocabFilter = 'all';
     ['renshu', 'yomu', 'kaku'].forEach(k => { state['sel_' + k] = null; });
     applyPrefs();
   }
   L = COURSE[state.lesson]; setVerbs();
-  state.ex = L.exercises[0].id; state.fiche = L.fiches[0].id; state.kanji = L.kanji[0].k;
+  state.ex = (L.exercises[0] || {}).id; state.fiche = (L.fiches[0] || {}).id; state.kanji = (L.kanji[0] || {}).k;
   const FW = n => String(n).replace(/\d/g, d => String.fromCharCode(0xFF10 + +d));
   function findFiche(id) {
     if (!id) return null;
@@ -302,7 +343,7 @@
   function openLessons() {
     let ov; const c = h('div', { class: 'fiche' });
     c.append(modalHead('豊か黒板 Yutaka Kokuban · leçons du manuel', () => ov),
-      h('p', { class: 'muted' }, 'Prototype : leçons 7, 8 et 9 saisies. Les autres utiliseront le même format de données.'),
+      h('p', { class: 'muted' }, 'Les deux manuels débutant : livre I (あいさつ à 7課) et livre II (8課 à 18課).'),
       h('div', { class: 'lesson-list' }, window.LESSONS.map(l =>
         h('button', { disabled: !(l.ready && COURSE[l.n]), 'aria-current': String(l.n === state.lesson), onclick: () => { ov.remove(); setLesson(l.n); renderTop(); render(); } }, h('span', { class: 'n' }, l.n ? l.n + '課' : '—'), h('span', { class: 'j', html: rubyize(l.jp) }), h('span', { class: 'muted' }, l.fr + (l.book === 2 ? ' · livre II' : ''))))));
     ov = overlay(c);
@@ -330,7 +371,7 @@
     if (!n) return '';
     return h('div', { class: 'folio' },
       h('span', { class: 'f1' }, FW(L.n) + '課', h('span', { html: rubyize(L.theme) }), h('span', { class: 'din' }, L.themeFr), extra ? h('span', { class: 'din', style: 'color:var(--muted)' }, extra) : ''),
-      h('span', { class: 'f2', onclick: () => openPages(n), title: 'Voir la page du manuel' }, n >= 150 ? '読み・書き編' : SECT_NAME(), h('span', null, String(n).padStart(3, '0'))));
+      h('span', { class: 'f2', onclick: () => openPages(n), title: 'Voir la page du manuel' }, n >= (L.bookNo === 1 ? 136 : 152) ? '読み・書き編' : SECT_NAME(), h('span', null, String(n).padStart(3, '0'))));
   }
   let pvSpread = store.get('spread', true);
   function openPages(n) {
@@ -373,7 +414,7 @@
   function viewLesson() {
     const nb = L.exercises.filter(e => e.src === 'book').length, nn = L.exercises.length - nb;
     const nf = L.fiches.filter(f => !f.added).length;
-    const nv = window.DICT.filter(e => e.l === L.n).length;
+    const nv = lessonWords().length;
     const photo = (window.IMG || {})[L.photo];
     const open = h('section', { class: 'opening' },
       h('div', { class: 'o-main' },
@@ -482,7 +523,7 @@
   function viewVocab() {
     const groups = L.vocabGroups || L7_GROUPS;
     const grp = groups.find(g => g[0] === state.vocabFilter) || groups[0];
-    const list = window.DICT.filter(grp[2]);
+    const seenV = new Set(); const list = window.DICT.filter(e => grp[2](e) && !seenV.has(e.base) && seenV.add(e.base));
     if (state.vocabList !== false) list.sort((x, y) => x.r.localeCompare(y.r, 'ja'));
     const hide = state.vocabHide;
     const asList = state.vocabList !== false;
@@ -511,9 +552,9 @@
     }
     const pic = grp[3] ? figure(grp[3]) : '';
     const sheet = h('section', { class: 'sheet', style: 'display:flex;flex-direction:column;gap:14px' },
-      h('div', { class: 'row' }, h('div', { class: 'label-box' }, h('span', { class: 'jl', html: rubyize('語彙[ごい]') }), h('span', { class: 'din' }, 'Vocabulaire')), h('span', { class: 'spacer' }), pageBtn(L.n === 7 ? 118 : L.n === 8 ? 8 : 22)),
+      h('div', { class: 'row' }, h('div', { class: 'label-box' }, h('span', { class: 'jl', html: rubyize('語彙[ごい]') }), h('span', { class: 'din' }, 'Vocabulaire')), h('span', { class: 'spacer' }), pageBtn(L.vocabPage || (L.n === 7 ? 118 : L.n === 8 ? 8 : 22))),
       pic && asList ? h('div', { class: 'voc-wrap' }, body, pic) : [pic, body],
-      folio(L.n === 7 ? 118 : L.n === 8 ? 8 : 22));
+      folio(L.vocabPage || (L.n === 7 ? 118 : L.n === 8 ? 8 : 22)));
     return [
       h('div', { class: 'row' },
         h('div', { class: 'subtabs' }, groups.map(([k, lab]) =>
@@ -617,7 +658,7 @@
     const head = h('div', { class: 'ex-head' },
       h('button', { class: 'btn ghost', title: 'Afficher / masquer la liste', onclick: () => { state.navOpen = !state.navOpen; render(); } }, state.navOpen ? '◀' : '▶'),
       h('div', { class: 'pill' + (ex.src === 'new' ? ' new' : '') + (sec === 'kaku' ? ' kaku' : '') + (sec === 'yomu' ? ' yomu' : '') },
-        h('span', { class: 'pill-l' }, h('span', { class: 'jl', html: ex.src === 'new' ? '新[あたら]しい' : rubyize(sj) }), h('span', { class: 'din' }, ex.src === 'new' ? 'Nouveau' : sf)),
+        h('span', { class: 'pill-l' }, h('span', { class: 'jl', html: ex.src === 'new' ? rubyize('新[あたら]しい') : rubyize(sj) }), h('span', { class: 'din' }, ex.src === 'new' ? 'Nouveau' : sf)),
         h('span', { class: 'pill-r' }, h('span', { class: 'tt', html: mixed(ex.title) }), ex.st ? h('span', { class: 'st' }, ex.st) : '')));
     const bar = h('div', { class: 'row' }, h('p', { class: 'muted', style: 'flex:1;min-width:16em', html: mixed(ex.lead) }), tools,
       f ? h('button', { class: 'btn', onclick: () => openFiche(f.id) }, 'Fiche ' + f.num) : '', ex.src === 'book' ? pageBtn(ex.page) : '');
@@ -895,7 +936,76 @@
       (pk === '後' ? emoji + table : table + emoji) + '</svg>';
     return { prompt: svg, sub: `${name.replace(/\[[^\]]*\]/g, '')} は 　 どこ に 　 ${verb === 'ある' ? 'あります' : 'います'} か 。`.replace(/ /g, ''), subJp: true, options: opts.map(o => jp(o, { click: false })), answer: opts.indexOf(sent(pk, V)), why: verb === 'ある' ? 'Une chose : あります.' : 'Un animal : います.', g: '8-P' };
   }
-  const GENS = { clock: clockQuestion, aruiru: aruiruQuestion, counter: counterQuestion, scene: sceneQuestion, conj: () => conjQuestion(), sprint: () => sprintQuestion() };
+  /* vocabulaire de la leçon : mot → sens */
+  function vocabQuestion() {
+    const pool = lessonWords().filter(e => e.fr);
+    const e = pick(pool);
+    const others = shuffle([...new Set(pool.filter(x => x.fr !== e.fr).map(x => x.fr))]).slice(0, 3);
+    const o = shuffle([e.fr, ...others]);
+    return { prompt: `<span class="jt" style="font-size:calc(var(--jp-size)*1.6)">${rubyize(e.k)}</span>`, sub: 'Que veut dire ce mot ?', options: o.map(esc), answer: o.indexOf(e.fr), g: e.g };
+  }
+  /* kana → rōmaji (leçons 1 et 2) */
+  function kanaQuestion() {
+    const pool = L.kanji.filter(k => k.romaji);
+    const k = pick(pool);
+    const near = shuffle(pool.filter(x => x.romaji !== k.romaji && (x.romaji[0] === k.romaji[0] || x.romaji.slice(-1) === k.romaji.slice(-1))));
+    const rest = shuffle(pool.filter(x => x.romaji !== k.romaji && !near.includes(x)));
+    const o = shuffle([k.romaji, ...[...new Set([...near, ...rest].map(x => x.romaji))].slice(0, 3)]);
+    return { prompt: `<span class="jp" style="font-size:calc(var(--jp-size)*3.2);line-height:1.1">${esc(k.k)}</span>`, sub: 'Comment se lit ce caractère ?', options: o.map(esc), answer: o.indexOf(k.romaji) };
+  }
+  /* nombres et prix (leçons 3 et 4) */
+  const DIG = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+  const HYAKU = ['', 'ひゃく', 'にひゃく', 'さんびゃく', 'よんひゃく', 'ごひゃく', 'ろっぴゃく', 'ななひゃく', 'はっぴゃく', 'きゅうひゃく'];
+  const SEN = ['', 'せん', 'にせん', 'さんぜん', 'よんせん', 'ごせん', 'ろくせん', 'ななせん', 'はっせん', 'きゅうせん'];
+  const HYAKU_BAD = ['', 'いちひゃく', 'にひゃく', 'さんひゃく', 'よんひゃく', 'ごひゃく', 'ろくひゃく', 'ななひゃく', 'はちひゃく', 'きゅうひゃく'];
+  const SEN_BAD = ['', 'いちせん', 'にせん', 'さんせん', 'よんせん', 'ごせん', 'ろくせん', 'ななせん', 'はちせん', 'きゅうせん'];
+  function under1e4(n, bad) {
+    const th = Math.floor(n / 1000), hu = Math.floor(n / 100) % 10, te = Math.floor(n / 10) % 10, un = n % 10;
+    return (bad ? SEN_BAD : SEN)[th] + (bad ? HYAKU_BAD : HYAKU)[hu] + (te ? (te > 1 ? DIG[te] : '') + 'じゅう' : '') + DIG[un];
+  }
+  function numReading(n, bad) {
+    if (n === 0) return 'ゼロ';
+    const man = Math.floor(n / 10000), rest = n % 10000;
+    return (man ? (man === 1 && bad ? '' : under1e4(man, false)) + 'まん' : '') + under1e4(rest, bad);
+  }
+  function numberQuestion() {
+    const [lo, hi] = L.numRange || [1, 99999];
+    const shapes = [() => 1 + Math.floor(Math.random() * 99), () => 100 * (1 + Math.floor(Math.random() * 9)), () => 1000 * (1 + Math.floor(Math.random() * 9)),
+      () => 100 * Math.floor(1 + Math.random() * 99), () => 10 * Math.floor(10 + Math.random() * 990), () => 10000 + 1000 * Math.floor(Math.random() * 90)];
+    let n; do { n = pick(shapes)(); } while (n < lo || n > hi);
+    const yen = L.numYen !== false && n >= 10;
+    const correct = numReading(n) + (yen ? 'えん' : '');
+    const set = new Set([correct]);
+    const bad = numReading(n, true) + (yen ? 'えん' : ''); if (bad !== correct) set.add(bad);
+    const tweak = [n + 100, n - 100, n * 10, n + 1000, Math.floor(n / 10), n + 10].filter(x => x > 0 && x !== n && x < 100000);
+    shuffle(tweak).forEach(x => { if (set.size < 4) set.add(numReading(x) + (yen ? 'えん' : '')); });
+    const o = shuffle([...set].slice(0, 4));
+    return { prompt: `<span class="jp" style="font-size:calc(var(--jp-size)*2.4)">${n.toLocaleString('fr-FR')}${yen ? ' 円' : ''}</span>`, sub: yen ? 'いくらですか。 Comment lit-on ce prix ?' : 'Comment lit-on ce nombre ?', options: o.map(esc), answer: o.indexOf(correct), g: L.numFiche };
+  }
+  /* adjectifs : formes (leçons 5, 11, 12) */
+  const ADJ_LABEL = { neg: 'négatif', past: 'passé', pastneg: 'passé négatif', te: 'forme ～くて／～で', pres: 'présent' };
+  function adjForm(a, f) {
+    const k = a.k.replace(/な$/, ''), i = a.at === 'i';
+    const st = a.base === 'いい' ? 'よ' : k.slice(0, -1);
+    if (i) return { pres: k + 'です', neg: st + 'くないです', past: st + 'かったです', pastneg: st + 'くなかったです', te: st + 'くて' }[f];
+    return { pres: k + 'です', neg: k + 'じゃありません', past: k + 'でした', pastneg: k + 'じゃありませんでした', te: k + 'で' }[f];
+  }
+  function adjQuestion() {
+    const pool = window.DICT.filter(e => e.at && (L.adjs ? L.adjs.includes(e.base) : true));
+    const a = pick(pool), f = pick(L.adjForms || ['neg']);
+    const correct = adjForm(a, f);
+    const raw = a.k.replace(/な$/, '');
+    const w = new Set([adjForm(Object.assign({}, a, { at: a.at === 'i' ? 'na' : 'i', k: raw }), f)]);
+    if (a.at === 'i') w.add({ neg: raw + 'じゃありません', past: raw + 'でした', pastneg: raw + 'くなかったです', te: raw + 'で', pres: raw + 'です' }[f]);
+    else w.add({ neg: raw.slice(0, -1) + 'くないです', past: raw + 'かったです', pastneg: raw + 'くなかったです', te: raw + 'くて', pres: raw + 'です' }[f]);
+    if (a.base === 'いい') w.add({ neg: 'いくないです', past: 'いかったです', pastneg: 'いくなかったです', te: 'いくて', pres: 'いいです' }[f]);
+    Object.keys(ADJ_LABEL).filter(x => x !== f && (L.adjForms || []).includes(x)).forEach(x => w.add(adjForm(a, x)));
+    w.delete(correct);
+    const o = shuffle([correct, ...shuffle([...w].filter(x => x && baseOf(x) !== baseOf(correct))).slice(0, 3)]);
+    return { prompt: `<span class="jt">${rubyize(a.k)}</span><span class="arrow">→</span><span class="muted">${ADJ_LABEL[f]} ?</span>`, sub: a.fr + ' · adjectif en ' + (a.at === 'i' ? 'い' : 'な'), options: o.map(x => jp(x, { click: false })), answer: o.indexOf(correct), g: L.adjFiche };
+  }
+  const GENS = { vocab: vocabQuestion, kana: kanaQuestion, number: numberQuestion, adj: adjQuestion, clock: clockQuestion, aruiru: aruiruQuestion, counter: counterQuestion, scene: sceneQuestion, conj: () => conjQuestion(), sprint: () => sprintQuestion() };
+  window.__test = { GENS, conj, teForm, naiForm, setLesson: n => { L = COURSE[n]; setVerbs(); }, adjForm };
   function exGen(ex, body, tools) { quizRunner(body, tools, () => GENS[ex.gen](), 0); }
 
   function exTable(ex, body, tools) {
@@ -951,6 +1061,7 @@
 
   function viewKanji() {
     const all = [...L.kanji, ...(L.kanjiVerbs || [])];
+    if (!all.length) return h('section', { class: 'sheet' }, h('p', { class: 'muted' }, 'Pas de kanji dans cette leçon.'));
     const K = all.find(x => x.k === state.kanji) || all[0];
     const reading = L.exercises.find(e => e.sec === 'kanji');
     const mode = state.kanjiMode === 'read' && reading ? 'read' : 'trace';
@@ -958,20 +1069,25 @@
       h('div', { class: 'eyebrow' }, L.kanjiTitle),
       h('div', { class: 'kgrid' }, L.kanji.map(btn)),
       L.kanjiVerbs && L.kanjiVerbs.length ? [h('div', { class: 'eyebrow' }, 'Kanji des verbes (hors liste du manuel)'), h('div', { class: 'kgrid' }, L.kanjiVerbs.map(btn))] : '',
-      reading ? h('button', { class: 'btn' + (mode === 'read' ? ' primary' : ''), onclick: () => { state.kanjiMode = mode === 'read' ? 'trace' : 'read'; render(); } }, mode === 'read' ? '← Tracé des kanji' : '読みましょう · lecture') : '',
+      reading ? h('button', { class: 'btn' + (mode === 'read' ? ' primary' : ''), onclick: () => { state.kanjiMode = mode === 'read' ? 'trace' : 'read'; render(); } }, mode === 'read' ? '← Tracé des kanji' : (L.exercises.filter(e => e.sec === 'kanji').length > 1 ? '読みましょう · exercices' : '読みましょう · lecture')) : '',
       pageBtn(L.kanjiPages[0], '読み・書き編 p.' + L.kanjiPages[0]));
     function btn(x) { return h('button', { class: 'kbtn', 'aria-current': String(mode === 'trace' && x.k === K.k), onclick: () => { state.kanji = x.k; state.kanjiMode = 'trace'; render(); } }, x.k); }
-    if (mode === 'read') return h('div', { class: 'split' }, nav, h('section', { class: 'sheet', style: 'display:flex;flex-direction:column;gap:16px;min-width:0' }, exerciseView(reading, 'kanji')));
+    if (mode === 'read') {
+      const many = L.exercises.filter(e => e.sec === 'kanji').length > 1;
+      if (!many) return h('div', { class: 'split' }, nav, h('section', { class: 'sheet', style: 'display:flex;flex-direction:column;gap:16px;min-width:0' }, exerciseView(reading, 'kanji')));
+      return [h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => { state.kanjiMode = 'trace'; render(); } }, '← Tracé des caractères'), h('span', { class: 'muted' }, L.kanjiTitle)), viewSection('kanji')];
+    }
     const info = h('div', { class: 'kinfo' },
       h('div', { class: 'big' }, K.k),
       h('div', { class: 'fr', style: 'font-size:1.4em;font-weight:700' }, K.fr),
       h('div', { class: 'readings' },
+        K.romaji ? [h('span', { class: 'lab' }, 'ローマ字'), h('span', null, K.romaji)] : [
         h('span', { class: 'lab' }, 'クンヨミ'), h('span', null, K.kun || '—'),
-        h('span', { class: 'lab' }, 'オンヨミ'), h('span', null, K.on || '—'),
+        h('span', { class: 'lab' }, 'オンヨミ'), h('span', null, K.on || '—')],
         h('span', { class: 'lab' }, '画数'), h('span', null, (KVG[K.k] || []).length + '画'),
         K.bu ? [h('span', { class: 'lab' }, '部首'), h('span', null, K.bu)] : '',
         K.ant ? [h('span', { class: 'lab' }, '反対 ⇄'), h('span', null, K.ant)] : ''),
-      h('div', { class: 'exbox' }, K.ex.map(([m, fr]) => h('div', { class: 'row' }, h('span', { class: 'jt sm', html: rubyize(m) }), h('span', { class: 'muted' }, fr)))));
+      h('div', { class: 'exbox' }, (K.ex || []).map(([m, fr]) => h('div', { class: 'row' }, h('span', { class: 'jt sm', html: rubyize(m) }), h('span', { class: 'muted' }, fr)))));
     return h('div', { class: 'split' }, nav, h('section', { class: 'sheet', style: 'display:flex;flex-direction:column;gap:12px' },
       h('div', { class: 'pill' }, h('span', { class: 'pill-l' }, h('span', { class: 'jl', html: rubyize('漢字[かんじ]') }), h('span', { class: 'din' }, 'Kanji')), h('span', { class: 'pill-r' }, h('span', { class: 'tt', html: rubyize(L.kanjiTitle.split(' · ')[0]) }))),
       h('div', { class: 'kanji-stage' }, info, kanjiBoard(K.k)), folio(L.kanjiPages[0])));
@@ -1135,7 +1251,7 @@
   }
 
   function openKaruta() {
-    const pool = shuffle(window.DICT.filter(e => e.l === L.n && ['nom', 'transport', 'verbe', 'lieu', 'animal', 'personne', 'temps', 'saison'].includes(e.c))).slice(0, 12);
+    const pool = shuffle(lessonWords().filter(e => !['particule', 'interrogatif', 'démonstratif', 'conjonction', 'indéfini', 'réponse', 'nom propre', 'expression', 'suffixe', 'adverbe'].includes(e.c))).slice(0, 12);
     let target = null, remaining = pool.slice(), hint = !jaVoice;
     const prompt = h('div', { class: 'prompt-box' });
     const grid = h('div', { class: 'karuta' });
